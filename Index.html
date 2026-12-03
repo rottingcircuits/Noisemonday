@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#000000">
+<title>NOISE MONDAY // FIELD</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@200;300&family=Noto+Sans+Cuneiform&family=UnifrakturMaguntia&display=swap" rel="stylesheet">
+<style>
+:root{--red:#ff2b2b}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;background:#000;overflow:hidden;cursor:none;-webkit-user-select:none;user-select:none;touch-action:none;overscroll-behavior:none}
+#field{position:fixed;inset:0;background:#000;overflow:hidden}
+#net{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#net path{fill:none;stroke:var(--red);stroke-linejoin:round}
+#stubs{stroke-width:.9}
+#lk{stroke-width:.9}
+#glow{stroke-width:3.5;stroke-opacity:.16}
+.s{position:absolute;left:0;top:0;white-space:nowrap;color:var(--red);font-family:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;font-weight:300;letter-spacing:.03em;line-height:1.1;text-shadow:0 0 6px rgba(255,43,43,.6);z-index:2;will-change:transform}
+.s.dim{color:#c42424}
+.s.hot{color:#ff6a6a}
+.s.cun{font-family:"Noto Sans Cuneiform",ui-monospace,serif;font-weight:400;line-height:.85;text-shadow:0 0 8px rgba(255,0,0,.5)}
+.s.vid{border:0;background:#000;overflow:hidden}
+.s.vid video{width:100%;height:100%;object-fit:cover;display:block;filter:contrast(1.15)}
+#head{position:fixed;left:0;right:0;top:0;height:46px;padding-top:6px;display:grid;grid-template-columns:1fr auto 1fr;align-items:baseline;gap:22px;background:#000;z-index:10;pointer-events:none;font-family:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;font-weight:300;letter-spacing:.24em;color:#3a3a3a;text-transform:uppercase}
+#head .t{font-size:11px;line-height:1.2;white-space:nowrap}
+#head .blk{color:#3a3a3a;font-size:10px;letter-spacing:0;vertical-align:1px}
+#head .gothic{font-family:"UnifrakturMaguntia","Times New Roman",serif;font-size:26px;line-height:1;letter-spacing:.02em;color:var(--red);text-shadow:0 0 8px rgba(255,43,43,.55);text-transform:none}
+.pk{position:fixed;bottom:14px;z-index:9;color:#c42424;font:12px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.2em;border:1px solid #c42424;padding:6px 10px;background:#000;cursor:pointer}
+#pickL{left:14px}
+#pickR{right:14px}
+.fin{position:fixed;left:-100px;top:-100px;width:1px;height:1px;opacity:0}
+</style>
+</head>
+<body>
+<div id="field">
+  <svg id="net" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0,0 L10,5 L0,10 z" fill="#ff2b2b"></path>
+      </marker>
+    </defs>
+    <path id="stubs" d=""></path>
+    <path id="glow" d=""></path>
+    <path id="lk" d="" marker-end="url(#ah)"></path>
+  </svg>
+</div>
+<div id="head"><div class="t" style="justify-self:end">RottingCircuits</div><div class="gothic">Antichrist</div><div style="display:flex;gap:22px;justify-self:start"><div class="t" id="elapsed">00:00:00</div><div class="t">LIVE NOW <span class="blk">&#9646;</span></div></div></div>
+<label id="pickL" class="pk" for="fileL">LOAD LEFT</label>
+<label id="pickR" class="pk" for="fileR">LOAD RIGHT</label>
+<input id="fileL" class="fin" type="file" accept="video/*" multiple>
+<input id="fileR" class="fin" type="file" accept="video/*" multiple>
+<script>
+(function(){
+const field=document.getElementById('field');
+const lk=document.getElementById('lk');
+const glow=document.getElementById('glow');
+const st=document.getElementById('stubs');
+const W=()=>innerWidth,H=()=>innerHeight;
+const R=(a,b)=>a+Math.random()*(b-a);
+const RI=(a,b)=>Math.floor(R(a,b+1));
+const pick=a=>a[RI(0,a.length-1)];
+const hex=n=>{let s='';for(let i=0;i<n;i++)s+=RI(0,15).toString(16);return s.toUpperCase()};
+const ID=()=>'0x'+hex(4);
+const HEAD_H=46;
+const SCROLL=14; // px per second, upwards
+
+// video playlists per side: LOAD buttons (several files each), or ?src1= and ?src2= as comma-separated addresses
+// each side changes clip every 15 minutes, looping through its list
+const SLOT_MS=15*60*1000;
+const qs=new URLSearchParams(location.search);
+const playlists=[
+  (qs.get('src1')||qs.get('src')||'').split(',').filter(Boolean),
+  (qs.get('src2')||'').split(',').filter(Boolean)
+];
+const cur=[0,0];
+function setClip(idx,v){
+  const list=playlists[idx];
+  if(!list.length)return;
+  v.src=list[cur[idx]%list.length];
+  v.play().catch(()=>{});
+}
+function nextClip(idx){
+  const list=playlists[idx];
+  if(list.length<2)return;
+  cur[idx]=(cur[idx]+1)%list.length;
+  const v=field.querySelectorAll('.s.vid video')[idx];
+  if(v)setClip(idx,v);
+}
+function wireFile(input,label,idx){
+  input.addEventListener('change',()=>{
+    // play in file-name order (numeric-aware, so clip2 comes before clip10)
+    const files=[...(input.files||[])].sort((x,y)=>x.name.localeCompare(y.name,undefined,{numeric:true,sensitivity:'base'}));
+    if(!files.length)return;
+    playlists[idx]=files.map(f=>URL.createObjectURL(f));
+    cur[idx]=0;
+    const v=field.querySelectorAll('.s.vid video')[idx];
+    if(v)setClip(idx,v);
+    label.style.display='none';
+  });
+  if(playlists[idx].length)label.style.display='none';
+}
+wireFile(document.getElementById('fileL'),document.getElementById('pickL'),0);
+wireFile(document.getElementById('fileR'),document.getElementById('pickR'),1);
+setInterval(()=>{nextClip(0);nextClip(1);},SLOT_MS);
+
+const T=[
+ ()=>`KATECHON :: RESTRAINING FORCE HOLDS FOR ${RI(1,9)} MORE CYCLES`,
+ ()=>`ANTICHRIST :: ONE-WORLD ADMINISTRATION, CONSENT ${RI(1,99)}%`,
+ ()=>`APOCALYPSE REFRAMED AS A TECHNOLOGY PROBLEM :: ETA ${RI(1,99)} YEARS`,
+ ()=>`FLYING CARS ${RI(1950,1980)} :: STILL PENDING :: STAGNATION INDEX ${RI(1,9)}.${RI(0,9)}`,
+ ()=>`MONOPOLY IS THE ONLY STABLE STATE :: COMPETITION IS A SLOW DEATH`,
+ ()=>`MIMETIC RIVALRY ESCALATES :: SCAPEGOAT ${RI(1,9)} SELECTED BEFORE THE CROWD ASSEMBLES`,
+ ()=>`FEAR OF THE END :: CAPITAL RELOCATED TO BUNKER ${RI(1,99)}`,
+ ()=>`END-TIMES CHART :: ${RI(1,9)} SIGNS CONFIRMED, ${RI(1,99)} RISING`,
+ ()=>`ANTICHRIST ARRIVES BY GOVERNANCE, NOT BY FORCE :: LAYER ${RI(1,9)}`,
+ ()=>`DEFINITE OPTIMISM vs INDEFINITE OPTIMISM :: VOTE ${RI(0,1)?'DEFINITE':'INDEFINITE'}`,
+ ()=>`REGULATION ENTRENCHES THE STATUS QUO :: SAFETY THEATRE LEVEL ${RI(1,9)}`,
+ ()=>`NEW SCIENCE UNFUNDED :: BUREAUCRACY PROCESSING ${RI(100,999)} PERMITS`,
+ ()=>`THE KATECHON MUST NOT BE MISTAKEN FOR THE SAVIOUR :: ${RI(1,99)} SEALS`,
+ ()=>`SECULAR END-TIMES FORECAST :: ${RI(2030,2100)} :: CONFIDENCE ${RI(1,99)}%`
+];
+// every word node is wrapped in square brackets
+const line=()=>'['+pick(T)()+']';
+
+let nodes=[],links=[];
+const txt=()=>nodes.filter(n=>!n.isVideo);
+const textIdx=()=>nodes.map((n,i)=>n.isVideo?-1:i).filter(i=>i>=0);
+
+// square video, sized to fit the side gutters
+function videoSize(){return Math.round(Math.min(H()*.4,W()*.3))}
+
+// word nodes form a centred column that scrolls upward
+function centreX(n){return Math.round(W()/2-n.w/2)}
+function measure(n){
+  if(n.isVideo)return;
+  n.w=n.el.offsetWidth;n.h=n.el.offsetHeight;
+  n.hx=centreX(n);
+  n.el.style.left=n.hx+'px';
+}
+
+function build(){
+  field.querySelectorAll('.s').forEach(e=>e.remove());
+  nodes=[];
+  const rows=Math.max(30,Math.floor((H()-HEAD_H)/7));
+  const rowH=(H()-HEAD_H)/rows;
+  for(let i=0;i<rows;i++){
+    const el=document.createElement('div');
+    el.className='s'+(Math.random()<.22?' dim':Math.random()<.1?' hot':'');
+    const base=RI(5,7);
+    el.style.fontSize=base+'px';
+    const orig=line();
+    el.textContent=orig;
+    field.insertBefore(el,document.getElementById('net'));
+    const node={el,hx:0,hy:0,base,orig,cunText:'',w:0,h:0,ox:0,oy:0,sl:R(8,26),sr:R(8,26)};
+    measure(node);
+    node.hy=Math.round(HEAD_H+i*rowH+rowH/2-node.h/2);
+    node.hy0=node.hy;
+    node.y0=node.hy+node.h/2;
+    el.style.top=node.hy+'px';
+    nodes.push(node);
+  }
+  // two video nodes, hovering at the left and right edges
+  const S=videoSize();
+  [0,1].forEach(idx=>{
+    const hx=idx===0?Math.round(W()*.03):Math.round(W()-S-W()*.03);
+    const hy=Math.max(0,Math.round((H()-S)/2));
+    const vel=document.createElement('div');
+    vel.className='s vid';
+    vel.style.width=S+'px';vel.style.height=S+'px';
+    vel.style.left=hx+'px';vel.style.top=hy+'px';
+    const v=document.createElement('video');
+    v.muted=true;v.loop=true;v.autoplay=true;v.playsInline=true;
+    v.setAttribute('playsinline','');v.setAttribute('muted','');
+    if(playlists[idx].length)v.src=playlists[idx][cur[idx]%playlists[idx].length];
+    vel.appendChild(v);
+    field.insertBefore(vel,document.getElementById('net'));
+    if(playlists[idx].length){
+      v.play().catch(()=>{});
+      v.addEventListener('error',()=>nextClip(idx));
+    }
+    nodes.push({el:vel,hx,hy,isVideo:true,ox:0,oy:0,w:S,h:S});
+  });
+  buildLinks();
+}
+function center(n){return [n.hx+n.ox+n.w/2,n.hy+n.oy+n.h/2]}
+
+// every word row is fed by both videos; extra arrows for density
+function buildLinks(){
+  links=[];
+  const vids=nodes.map((n,i)=>n.isVideo?i:-1).filter(i=>i>=0);
+  const [li,ri]=vids;
+  textIdx().forEach(ti=>{
+    links.push({a:li,b:ti});
+    links.push({a:ri,b:ti});
+    if(Math.random()<.6)links.push({a:Math.random()<.5?li:ri,b:ti});
+  });
+}
+// retarget some arrows so they keep pointing at different rows
+function retarget(){
+  const t=textIdx();
+  if(!t.length)return;
+  links.forEach(L=>{if(Math.random()<.35)L.b=pick(t);});
+}
+
+// thin stubs running out from each bracket on both sides, e.g. -[ words ]-
+function drawStubs(){
+  let d='';
+  for(const n of nodes){
+    if(n.isVideo)continue;
+    const x0=n.hx, y=n.hy+n.h/2;
+    d+=`M${(x0-5-n.sl).toFixed(1)},${y.toFixed(1)} L${(x0-5).toFixed(1)},${y.toFixed(1)} M${(x0+n.w+5).toFixed(1)},${y.toFixed(1)} L${(x0+n.w+5+n.sr).toFixed(1)},${y.toFixed(1)} `;
+  }
+  st.setAttribute('d',d);
+}
+
+// curves from each video's inner side into the row they point at
+function drawLinks(){
+  let d='';
+  for(const L of links){
+    const A=nodes[L.a],B=nodes[L.b];
+    if(!A||!B)continue;
+    const [bx,by]=center(B);
+    const fromLeft=A.hx<W()/2;
+    const dir=fromLeft?1:-1;
+    const ex=fromLeft?A.hx+A.w+4:A.hx-4;
+    const ey=Math.min(Math.max(by,A.hy+10),A.hy+A.h-10);
+    const nx=fromLeft?B.hx-4:B.hx+B.w+4;
+    const k=Math.abs(nx-ex)*.5;
+    d+=`M${ex.toFixed(1)},${ey.toFixed(1)} C${(ex+dir*k).toFixed(1)},${ey.toFixed(1)} ${(nx-dir*k).toFixed(1)},${by.toFixed(1)} ${nx.toFixed(1)},${by.toFixed(1)} `;
+  }
+  lk.setAttribute('d',d);
+  glow.setAttribute('d',d);
+}
+
+// upward scroll of the column; rows wrap from top to bottom
+let last=performance.now(),scroll=0;
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  const span=H()-HEAD_H;
+  scroll=(scroll+SCROLL*dt)%span;
+  for(const n of nodes){
+    if(n.isVideo)continue;
+    let yy=(n.y0-HEAD_H-scroll)%span;
+    if(yy<0)yy+=span;
+    const top=HEAD_H+yy-n.h/2;
+    n.hy=top;
+    n.el.style.transform=`translate3d(0,${(top-n.hy0).toFixed(1)}px,0)`;
+  }
+  drawStubs();
+  drawLinks();
+  requestAnimationFrame(frame);
+}
+
+function refreshText(){
+  txt().forEach(()=>{});
+  const t=txt().filter(n=>!n.el.classList.contains('cun'));
+  if(!t.length)return;
+  for(let i=0;i<3;i++){
+    const n=pick(t);
+    n.orig=line();n.el.textContent=n.orig;measure(n);
+  }
+}
+
+// Cuneiform bursts: a cluster of rows, or the whole column, jumps to huge sizes at once
+function cuneiformStrip(len){
+  let s='';
+  for(let i=0;i<len;i++)s+=String.fromCodePoint(RI(0x12000,0x12390));
+  return s;
+}
+function setCun(n,on,scale){
+  if(on){
+    n.el.classList.add('cun');
+    n.el.textContent=n.cunText;
+    n.el.style.fontSize=Math.round(n.base*scale)+'px';
+  }else{
+    n.el.classList.remove('cun');
+    n.el.textContent=n.orig;
+    n.el.style.fontSize=n.base+'px';
+  }
+  measure(n);
+}
+function sizeBurst(){
+  const t=txt();
+  if(!t.length)return;
+  let group;
+  if(Math.random()<.25){
+    group=t;
+  }else{
+    const len=RI(3,10),start=RI(0,Math.max(0,t.length-len));
+    group=t.slice(start,start+len);
+  }
+  const scale=R(2.5,6);
+  group.forEach(n=>{
+    if(!n.el.classList.contains('cun'))n.orig=n.el.textContent;
+    n.cunText=cuneiformStrip(Math.max(3,Math.min(10,n.orig.length>>3)));
+    setCun(n,true,scale*R(.8,1.2));
+  });
+  setTimeout(()=>group.forEach(n=>setCun(n,false)),R(800,2500));
+}
+function burstLoop(){
+  setTimeout(()=>{sizeBurst();burstLoop();},R(3000,8000));
+}
+
+build();
+requestAnimationFrame(frame);
+setInterval(refreshText,1200);
+setInterval(retarget,1400);
+burstLoop();
+// faulty-neon flicker: the wires waver and drop out now and then
+setInterval(()=>{
+  const v=Math.random()<.04?'.3':(.7+Math.random()*.3).toFixed(2);
+  lk.style.opacity=v;glow.style.opacity=v;
+},90);
+// each word row brightens and dims independently, with rare dropouts
+setInterval(()=>{
+  nodes.forEach(n=>{
+    if(n.isVideo||Math.random()<.6)return;
+    n.el.style.opacity=Math.random()<.03?'.08':(.4+Math.random()*.6).toFixed(2);
+  });
+},90);
+// session clock
+const t0=Date.now();
+setInterval(()=>{
+  const s=Math.floor((Date.now()-t0)/1000);
+  const p=v=>String(v).padStart(2,'0');
+  document.getElementById('elapsed').textContent=p(Math.floor(s/3600))+':'+p(Math.floor(s/60)%60)+':'+p(s%60);
+},1000);
+window.addEventListener('resize',build);
+document.addEventListener('click',e=>{
+  if(e.target.closest&&e.target.closest('.pk'))return;
+  const d=document.documentElement;
+  const f=d.requestFullscreen||d.webkitRequestFullscreen;
+  if(f){try{const r=f.call(d);if(r&&r.catch)r.catch(()=>{})}catch(e){}}
+});
+try{if(navigator.wakeLock)navigator.wakeLock.request('screen').catch(()=>{})}catch(e){}
+})();
+</script>
+</body>
+</html>
